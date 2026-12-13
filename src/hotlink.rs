@@ -26,8 +26,9 @@ impl HotlinkedFile {
         // Alternatively we could use a crate that modifies the metadata.
         let exit_status = std::process::Command::new("touch")
             .arg(&self.original_file_path)
-            .arg("--no-create")
-            .arg("--no-dereference") // We want to change the symlink not the
+            // Short flags only: BSD touch on macOS does not accept the long forms.
+            .arg("-c")
+            .arg("-h") // We want to change the symlink not the
             // underlying file
             .status()?;
 

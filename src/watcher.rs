@@ -2,13 +2,13 @@ use std::{collections::HashMap, path::PathBuf};
 
 use notify::{
     Config, EventHandler, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
-    event::{AccessKind, AccessMode},
+    event::{AccessKind, AccessMode, DataChange, ModifyKind},
 };
 
 use crate::hotlink::HotlinkedFile;
 
-/// This function uses an inotify watcher to monitor the hotlinked files and relink them every time
-/// they are changed.
+/// This function uses the platform's recommended watcher to monitor the hotlinked files and
+/// relink them every time they are changed.
 ///
 /// We need to do that because hot reloading monitors the change to some underlying config file,
 /// but if that file is a symlink, changes from the symlinked file are not propagated to the
@@ -22,7 +22,7 @@ use crate::hotlink::HotlinkedFile;
 pub fn relinker(
     hotlinks: HashMap<PathBuf, HotlinkedFile>,
     shutdown_channel_tx: std::sync::mpsc::Sender<()>,
-) -> notify::INotifyWatcher {
+) -> RecommendedWatcher {
     let directories = get_directories_to_watch(hotlinks.keys().cloned());
     let mut watcher = RecommendedWatcher::new(
         Relinker {
@@ -54,11 +54,25 @@ impl Drop for Relinker {
     }
 }
 
+/// Events that mean a hotlinked file has been written to.
+///
+/// inotify reports the write once the writer closes the file, which is the signal we want.
+/// FSEvents on macOS never reports access events, so there a content modification (or the rename
+/// an atomic save performs) is the equivalent.
+fn is_write_event(kind: &EventKind) -> bool {
+    match kind {
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
+        EventKind::Modify(ModifyKind::Data(DataChange::Content)) => cfg!(target_os = "macos"),
+        EventKind::Modify(ModifyKind::Name(_)) => cfg!(target_os = "macos"),
+        _ => false,
+    }
+}
+
 impl EventHandler for Relinker {
     fn handle_event(&mut self, event: notify::Result<notify::Event>) {
         match event {
             Ok(event) => {
-                if let EventKind::Access(AccessKind::Close(AccessMode::Write)) = event.kind {
+                if is_write_event(&event.kind) {
                     for file_path in event.paths.iter() {
                         if let Some(hotlinked_file) = self.hotlinks.get(file_path)
                             && let Err(e) = hotlinked_file.relink()
