@@ -53,6 +53,29 @@ inputs.hot-manager.url = "github:Xarwex/hot-manager";
 
 Once you do that, use the default package from the flake.
 
+#### Binary cache
+
+CI builds `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` on every commit
+to `main`, every tag and every pull request, and pushes the results to the
+[`hot-manager` Cachix cache](https://hot-manager.cachix.org). Enable it once per
+machine so that `nix run` downloads the binary instead of compiling it:
+
+```sh
+cachix use hot-manager
+```
+
+Or, without Cachix installed, add the following to `~/.config/nix/nix.conf` (or
+to your system's `nix.settings`):
+
+```ini
+extra-substituters = https://hot-manager.cachix.org
+extra-trusted-public-keys = hot-manager.cachix.org-1:1VYCxC2dz8L9M1Bi+FbolzS5mB2t6N+ycQ7vlgaiz/Q=
+```
+
+The flake also declares the cache in `nixConfig`, so Nix will offer to use it
+for a single `nix run` even on a machine that was never configured — accepting
+that prompt is enough.
+
 ### Cargo
 
 You're probably using nix but you can of course go the cargo way.
@@ -164,6 +187,24 @@ We match a dotfiles source file to a `.config` symlink by reducing the dotfiles 
 Once we match files (or don't - then they are artificially matched against the temporary directory), we repin the symlinks from `.config` -> nix store to `.config` -> matched paths and save the original nix store paths under `.hotlink` extension in the original location, which we revert to after the program exits.
 Once the file under the symlink is edited and the file handle is closed after a write, we touch the `.config` symlink itself (not its target) using `touch --no-create --no-dereference`. Normally the symlink's metadata is not updated when the underlying file changes, so we trigger that manually in order to signal to some running program that it may want to hot reload the file.
 
+
+## Maintenance
+
+Dependencies are kept up to date automatically:
+
+- **Cargo** — Dependabot bumps `Cargo.lock` weekly (`.github/dependabot.yml`).
+  Minor and patch releases arrive as a single PR, majors one at a time.
+- **GitHub Actions** — every action is pinned to a full commit SHA (see the
+  comment at the top of `ci.yml`), and Dependabot keeps those pins current
+  weekly.
+- **Nix inputs** — `.github/workflows/update-flake-lock.yml` runs
+  `nix flake update` monthly, verifies the result with `nix flake check` and
+  opens a PR with the new `flake.lock`. Monthly, not weekly: each nixpkgs bump
+  changes rustc and therefore rebuilds everything into the cache.
+
+Every PR is built on `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` by
+`.github/workflows/ci.yml`; merges to `main` and tags are pushed to the binary
+cache, so a dependency bump is also a cache refresh.
 
 ## Contributing
 

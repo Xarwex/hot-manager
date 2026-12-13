@@ -1,0 +1,52 @@
+name: update-flake-lock
+
+# Bumps flake.lock only: nixpkgs, rust-overlay and flake-utils. Cargo crates
+# are handled by Dependabot (see .github/dependabot.yml).
+#
+# Monthly rather than weekly: a nixpkgs bump changes rustc, so every bump is a
+# full rebuild and a fresh set of store paths in the binary cache. Once a month
+# is plenty for a tool like this and keeps the cache from filling up.
+on:
+  schedule:
+    # 06:00 UTC on the first of every month
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Pull requests opened with GITHUB_TOKEN never trigger other workflows,
+      # so ci.yml will not run on the PR below. That is acceptable: the
+      # Validate step already builds the tree, and the merge commit gets the
+      # full matrix on main. Close and re-open the PR if you want the matrix on
+      # the PR itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update flake inputs
+        run: nix flake update
+
+      # A flake.lock bump changes the whole toolchain, so prove that the tree
+      # still builds before proposing it.
+      - name: Validate
+        run: nix flake check -L
+
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: update-flake-lock
+          delete-branch: true
+          title: "flake.lock: update inputs"
+          commit-message: "flake.lock: update inputs"
+          body: |
+            Automated `nix flake update`.
+
+            `nix flake check` passed against the updated lockfile.

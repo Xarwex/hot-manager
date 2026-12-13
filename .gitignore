@@ -14,3 +14,7 @@ target
 # Added by cargo
 
 /target
+
+# nix build output links
+/result
+/result-*

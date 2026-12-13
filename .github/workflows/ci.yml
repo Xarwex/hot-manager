@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Everything here is pinned to a full commit SHA. Tags like `@v7` are mutable:
+# the action's owner (or anyone who compromises their account) can repoint them
+# at different code overnight. That is how tj-actions/changed-files leaked
+# secrets from thousands of repos in 2025. Dependabot keeps the SHAs current,
+# so the `# vX.Y.Z` comments never go stale on their own.
+jobs:
+  build:
+    name: build (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-latest
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+          - system: aarch64-darwin
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Builds are pushed to the cache as they finish. Pull requests never
+      # push: fork PRs cannot read secrets and there is no reason to cache
+      # branches that may never be merged.
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: hot-manager
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.event_name == 'pull_request' }}
+
+      - name: Flake check
+        run: nix flake check -L
+
+      - name: Build
+        run: nix build .#default -L --out-link result
+
+      - name: Smoke test
+        run: ./result/bin/hot-manager --help

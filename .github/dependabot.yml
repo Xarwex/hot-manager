@@ -1,0 +1,33 @@
+version: 2
+
+updates:
+  # Cargo dependencies: bumps versions in Cargo.lock (and Cargo.toml when the
+  # new release falls outside the current requirement). Every PR is built by
+  # ci.yml, which also pushes the result to the binary cache.
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    groups:
+      # One PR for the routine minor/patch bumps, individual PRs for majors so
+      # breaking changes get reviewed one at a time.
+      cargo-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Keep the actions used by ci.yml and update-flake-lock.yml current. This
+  # matters: Nix install actions occasionally ship security fixes.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
